@@ -20,8 +20,10 @@ sync of one team.
    to configure secrets and network access, then validate the manifest.
 
 Reserve all direct children of `nais-teams` for this service. After a successful full sync, cleanup
-deletes direct children missing from the complete Nais inventory. An empty
-inventory removes them all.
+deletes managed direct children missing from the complete Nais inventory. An empty
+inventory removes all managed teams. Set either `TEAM_INCLUDE` or `TEAM_EXCLUDE`
+to filter team slugs with globs. Teams filtered out can be deleted from GitHub.
+See [configuration](docs/OPERATIONS.md#configuration).
 
 ## More information
 

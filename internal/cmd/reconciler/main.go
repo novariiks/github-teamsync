@@ -78,6 +78,7 @@ func Run(ctx context.Context) error {
 		TeamTimeout:  cfg.TeamTimeout,
 		Workers:      cfg.SyncWorkers,
 		Queue:        queue,
+		TeamFilter:   cfg.TeamFilter,
 	}
 	hooks := webhook.New(cfg.WebhookSecret, cfg.WebhookSource, queue.Enqueue, log)
 	log.InfoContext(ctx, "starting GitHub team sync", "interval", cfg.SyncInterval,

@@ -14,6 +14,7 @@ import (
 
 	"github.com/nais/nais-github-teamsync/internal/naisapi"
 	"github.com/nais/nais-github-teamsync/internal/reconcilers"
+	"github.com/nais/nais-github-teamsync/internal/teamfilter"
 )
 
 type fakeSource struct {
@@ -166,6 +167,40 @@ func TestReconcileAndConfirmedDeletion(t *testing.T) {
 	}
 	if r.inventoryCalls != 1 {
 		t.Errorf("inventory calls = %d, want 1", r.inventoryCalls)
+	}
+}
+
+func TestTeamFilterFullAndTargetedSync(t *testing.T) {
+	s, source, r := newTestSyncer()
+	filter, err := teamfilter.Parse("team-*;!*-test", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.TeamFilter = filter
+	slugs := []string{"team-a", "team-api-test", "other"}
+	source.targeted = make(map[string]*naisapi.Team)
+	for _, slug := range slugs {
+		team := &naisapi.Team{Slug: slug}
+		source.teams = append(source.teams, team)
+		source.targeted[slug] = team
+	}
+	r.managed = []string{"team-a", "team-api-test", "other", "team-orphan"}
+	if err := s.Sync(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(r.reconciled, []string{"team-a"}) || !slices.Equal(r.deleted, []string{"team-api-test", "other", "team-orphan"}) {
+		t.Fatalf("full sync reconciled %v, deleted %v", r.reconciled, r.deleted)
+	}
+
+	r.reconciled, r.deleted = nil, nil
+	for _, slug := range slugs {
+		if err := s.SyncTeam(t.Context(), slug); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if !slices.Equal(r.reconciled, []string{"team-a"}) || !slices.Equal(r.deleted, []string{"team-api-test", "other"}) ||
+		!slices.Equal(source.teamCalls, slugs) || r.inventoryCalls != 1 {
+		t.Fatalf("targeted sync read %v, reconciled %v, deleted %v, inventories %d", source.teamCalls, r.reconciled, r.deleted, r.inventoryCalls)
 	}
 }
 

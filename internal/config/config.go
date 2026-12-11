@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"github.com/sethvargo/go-envconfig"
+
+	"github.com/nais/nais-github-teamsync/internal/teamfilter"
 )
 
 type Config struct {
@@ -24,11 +26,12 @@ type Config struct {
 	SyncTimeout                 time.Duration    `env:"SYNC_TIMEOUT,default=30m"`
 	TeamTimeout                 time.Duration    `env:"TEAM_TIMEOUT,default=2m"`
 	SyncWorkers                 int              `env:"SYNC_WORKERS,default=5"`
-	DryRun                      bool             `env:"DRY_RUN,default=false"`
-	LogFormat                   string           `env:"LOG_FORMAT,default=json"`
-	LogLevel                    slog.Level       `env:"LOG_LEVEL,default=info"`
-	WebhookSecret               []byte           `env:"WEBHOOK_SECRET"`
-	WebhookSource               string           `env:"WEBHOOK_SOURCE"`
+	TeamFilter                  teamfilter.Filter
+	DryRun                      bool       `env:"DRY_RUN,default=false"`
+	LogFormat                   string     `env:"LOG_FORMAT,default=json"`
+	LogLevel                    slog.Level `env:"LOG_LEVEL,default=info"`
+	WebhookSecret               []byte     `env:"WEBHOOK_SECRET"`
+	WebhookSource               string     `env:"WEBHOOK_SOURCE"`
 }
 
 type IdentityProvider string
@@ -41,9 +44,19 @@ const (
 
 func New(ctx context.Context, lookuper envconfig.Lookuper) (*Config, error) {
 	cfg := &Config{}
-	if err := envconfig.ProcessWith(ctx, &envconfig.Config{Target: cfg, Lookuper: lookuper}); err != nil {
+	env := struct {
+		*Config
+		TeamInclude string `env:"TEAM_INCLUDE"`
+		TeamExclude string `env:"TEAM_EXCLUDE"`
+	}{Config: cfg}
+	if err := envconfig.ProcessWith(ctx, &envconfig.Config{Target: &env, Lookuper: lookuper}); err != nil {
 		return nil, err
 	}
+	filter, err := teamfilter.Parse(env.TeamInclude, env.TeamExclude)
+	if err != nil {
+		return nil, err
+	}
+	cfg.TeamFilter = filter
 	if cfg.NaisAPIURL == nil || cfg.NaisAPIURL.String() == "" {
 		return nil, fmt.Errorf("NAIS_API_URL is required")
 	}

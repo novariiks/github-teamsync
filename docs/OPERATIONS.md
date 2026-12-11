@@ -103,11 +103,44 @@ Configuration comes from environment variables, not command-line flags.
 | `SYNC_INTERVAL` | `30m` | Delay from full-sync completion to the next poll. |
 | `SYNC_TIMEOUT` | `30m` | Full-sync deadline, including cleanup. |
 | `SYNC_WORKERS` | `5` | Maximum concurrent team syncs; use `1` for serial processing. |
-| `TEAM_TIMEOUT` | `2m` | Per-team deadline, including targeted reads; also applies to each orphan deletion. |
+| `TEAM_TIMEOUT` | `2m` | Per-team deadline, including targeted reads and individual cleanup deletions. |
+| `TEAM_INCLUDE` | Unset | Ordered, semicolon-separated glob rules. Positive globs select teams, and `!` marks an exclusion. |
+| `TEAM_EXCLUDE` | Unset | Semicolon-separated plain globs that exclude matching teams. Order does not matter. |
 | `LOG_FORMAT` | `json` | `json` or `text`. |
 | `LOG_LEVEL` | `info` | Slog level, such as `debug`, `info`, `warn`, `error`, or `INFO+2`. |
 | `WEBHOOK_SECRET` | Unset | Signing secret; set with `WEBHOOK_SOURCE`. |
 | `WEBHOOK_SOURCE` | Unset | Exact expected CloudEvents source. |
+
+Set at most one of `TEAM_INCLUDE` and `TEAM_EXCLUDE`. If both are unset or
+empty, all slugs are selected. Globs match the entire slug and are case sensitive.
+They use Go's `path.Match` syntax, including `*` for any sequence, `?` for one
+character, and ranges such as `[a-z]`. Separate globs with semicolons. Commas,
+whitespace (including around separators), invalid globs, and empty list entries
+fail startup. Restart to apply filter changes. At debug level, full sync logs
+the number of selected and excluded Nais teams.
+
+`TEAM_INCLUDE` requires at least one positive glob. The last matching rule
+wins. Managed teams are eligible for deletion if no rule matches or the last
+matching rule starts with `!`.
+
+```sh
+TEAM_INCLUDE='team-*;platform-*;!*-test;team-smoke-test'
+```
+
+Here, `team-*` and `platform-*` select both prefixes. The `!*-test` rule excludes
+`team-api-test`, and the last rule includes `team-smoke-test` again. A managed
+team such as `other-api` is eligible for deletion because it matches no rule.
+
+For exclusions across all slugs, use plain patterns in `TEAM_EXCLUDE`:
+
+```sh
+TEAM_EXCLUDE='*-test;*-sandbox'
+```
+
+Either filter can delete a managed GitHub team that still exists in Nais.
+Full sync applies these deletions during cleanup after successful reconciliation
+and refreshed inventories. Webhook work requires a successful lookup of the
+specific Nais team before applying the rule. Preview changes with `DRY_RUN=true`.
 
 ## Dry-run, scheduling, and deletion safety
 
@@ -133,9 +166,9 @@ meantime. Workers limit concurrent teams, not API requests per minute.
 Nais slugs, and an existing team must be a direct child to be reconciled or deleted.
 Nais `deletionInProgress` can trigger deletion after an ownership check. Only after
 all full-sync teams succeed does cleanup refresh the complete Nais inventory and
-delete direct children whose slugs are missing, rechecking ownership before each
-deletion. The parent, nested descendants, and teams elsewhere are excluded. A
-cleanup failure stops further deletions for that cycle.
+delete managed direct children whose slugs are missing from Nais or filtered out,
+rechecking ownership before each deletion. The parent, nested descendants, and
+teams elsewhere are excluded. A cleanup failure stops further deletions for that cycle.
 
 An unrelated direct child counts as an orphan, and a genuinely empty Nais inventory
 removes all managed direct children. Errors and partial inventories do not count

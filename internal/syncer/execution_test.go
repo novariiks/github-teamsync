@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/nais/nais-github-teamsync/internal/naisapi"
+	"github.com/nais/nais-github-teamsync/internal/teamfilter"
 )
 
 func TestTargetedSyncRejectsEmptySlugBeforeReading(t *testing.T) {
@@ -98,6 +99,26 @@ func TestInvalidInventoryNeverWrites(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+func TestTeamFilterRequiresValidTargetAndCompleteCleanupInventory(t *testing.T) {
+	s, source, r := newTestSyncer()
+	filter, err := teamfilter.Parse("", "team-test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.TeamFilter = filter
+	if err := s.SyncTeam(t.Context(), "team-test"); err == nil {
+		t.Fatal("expected an error for a missing Nais team")
+	}
+	source.refreshErr = context.DeadlineExceeded
+	r.managed = []string{"team-test"}
+	if err := s.Sync(t.Context()); err == nil {
+		t.Fatal("expected an error from refreshing the Nais inventory")
+	}
+	if len(r.deleted) != 0 {
+		t.Fatalf("deleted %v without validated Nais state", r.deleted)
 	}
 }
 

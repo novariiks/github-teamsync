@@ -76,7 +76,7 @@ func (s *Syncer) reconcileInventory(ctx context.Context, teams []*naisapi.Team) 
 				}
 				team := teams[index]
 				teamCtx, cancel := context.WithTimeout(ctx, s.TeamTimeout)
-				err := s.reconcileTeam(teamCtx, team)
+				err := s.reconcileTeam(teamCtx, team, false)
 				cancel()
 				if err != nil {
 					s.Log.ErrorContext(ctx, "team sync failed", "team", team.Slug, "error", err)
@@ -85,15 +85,24 @@ func (s *Syncer) reconcileInventory(ctx context.Context, teams []*naisapi.Team) 
 			}
 		})
 	}
+	selected := 0
 dispatch:
 	for index := range teams {
+		// Excluded teams are handled in cleanup after a successful reconciliation.
+		if !s.TeamFilter.Includes(teams[index].Slug) {
+			continue
+		}
 		select {
 		case <-ctx.Done():
 			break dispatch
 		case jobs <- index:
+			selected++
 		}
 	}
 	close(jobs)
+	if ctx.Err() == nil {
+		s.Log.DebugContext(ctx, "filtered Nais team inventory", "selected", selected, "excluded", len(teams)-selected)
+	}
 	workers.Wait()
 	// Wait for every active job even when the cycle expires. Cleanup must never
 	// overlap a slow job or run after a timeout, cancellation, or team failure.

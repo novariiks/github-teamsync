@@ -27,22 +27,26 @@ func (s *Syncer) SyncTeam(ctx context.Context, slug string) error {
 	if team == nil || team.Slug != slug {
 		return fmt.Errorf("nais API returned incomplete or mismatched team state for %q", slug)
 	}
-	if err := s.reconcileTeam(ctx, team); err != nil {
+	excluded := !s.TeamFilter.Includes(team.Slug)
+	if err := s.reconcileTeam(ctx, team, excluded); err != nil {
 		return fmt.Errorf("sync Nais team %q: %w", slug, err)
 	}
 	s.Log.InfoContext(ctx, "targeted GitHub team sync completed", "team", slug)
 	return nil
 }
 
-// reconcileTeam applies only Nais state, never webhook payloads. The caller owns
+// reconcileTeam applies Nais state and filter decisions. The caller owns
 // the deadline so a targeted lookup does not get a fresh timeout for its writes.
-func (s *Syncer) reconcileTeam(ctx context.Context, team *naisapi.Team) error {
+func (s *Syncer) reconcileTeam(ctx context.Context, team *naisapi.Team, excluded bool) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
 	log := s.Log.With("team", team.Slug)
 	var err error
-	if team.DeletionInProgress {
+	if excluded || team.DeletionInProgress {
+		if excluded {
+			log = log.With("reason", "team filter")
+		}
 		err = s.Reconciler.Delete(ctx, s.Client, team, log)
 	} else {
 		err = s.Reconciler.Reconcile(ctx, s.Client, team, log)

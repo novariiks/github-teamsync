@@ -11,10 +11,28 @@ import (
 
 	"github.com/google/go-cmp/cmp"
 	"github.com/sethvargo/go-envconfig"
+
+	"github.com/nais/nais-github-teamsync/internal/teamfilter"
 )
 
 func validEnv() map[string]string {
 	return map[string]string{"NAIS_API_URL": "https://console.example.com/graphql", "NAIS_SERVICE_ACCOUNT_TOKEN_PATH": "/var/run/secrets/nais.io/token", "GITHUB_ORG": "example", "GITHUB_APP_ID": "123", "GITHUB_APP_PRIVATE_KEY_FILE": "/run/secrets/app.pem"}
+}
+
+func TestTeamFilterConfiguration(t *testing.T) {
+	env := validEnv()
+	env["TEAM_INCLUDE"] = "core-*"
+	cfg, err := New(t.Context(), envconfig.MapLookuper(env))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !cfg.TeamFilter.Includes("core-api") || cfg.TeamFilter.Includes("horse-api") {
+		t.Fatal("TEAM_INCLUDE was not applied")
+	}
+	env["TEAM_EXCLUDE"] = "horse-*"
+	if _, err := New(t.Context(), envconfig.MapLookuper(env)); err == nil {
+		t.Fatal("expected conflicting filters to fail startup")
+	}
 }
 
 func TestAppDefaults(t *testing.T) {
@@ -29,7 +47,7 @@ func TestAppDefaults(t *testing.T) {
 		ListenAddress:          "127.0.0.1:3105", SyncInterval: 30 * time.Minute, SyncTimeout: 30 * time.Minute, TeamTimeout: 2 * time.Minute,
 		SyncWorkers: 5, LogFormat: "json", LogLevel: slog.LevelInfo,
 	}
-	if diff := cmp.Diff(want, cfg); diff != "" {
+	if diff := cmp.Diff(want, cfg, cmp.AllowUnexported(teamfilter.Filter{})); diff != "" {
 		t.Errorf("config mismatch (-want +got):\n%s", diff)
 	}
 }

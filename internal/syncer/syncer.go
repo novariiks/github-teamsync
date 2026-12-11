@@ -10,6 +10,7 @@ import (
 
 	"github.com/nais/nais-github-teamsync/internal/naisapi"
 	"github.com/nais/nais-github-teamsync/internal/reconcilers"
+	"github.com/nais/nais-github-teamsync/internal/teamfilter"
 )
 
 // Syncer owns reconciliation for one organization. Run and Sync must not be
@@ -25,6 +26,7 @@ type Syncer struct {
 	TeamTimeout  time.Duration
 	Workers      int
 	Queue        *TeamQueue
+	TeamFilter   teamfilter.Filter
 }
 
 type Source interface {

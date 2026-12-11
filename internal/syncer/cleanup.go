@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 
 	"github.com/nais/nais-github-teamsync/internal/naisapi"
@@ -25,30 +26,36 @@ func (s *Syncer) prune(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	desired := make(map[string]bool)
+	// A false entry is a filtered Nais team. A missing entry is an orphan.
+	desired := make(map[string]bool, len(teams))
 	for _, team := range teams {
-		desired[strings.ToLower(team.Slug)] = true
+		desired[strings.ToLower(team.Slug)] = s.TeamFilter.Includes(team.Slug)
 	}
 	for _, slug := range slugs {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if desired[strings.ToLower(slug)] {
+		included, exists := desired[strings.ToLower(slug)]
+		if included {
 			continue
 		}
-		if err := s.deleteOrphan(ctx, slug); err != nil {
-			return fmt.Errorf("delete orphaned GitHub team %q: %w", slug, err)
+		reason := "orphan"
+		if exists {
+			reason = "team filter"
+		}
+		if err := s.deleteDuringCleanup(ctx, slug, s.Log.With("reason", reason)); err != nil {
+			return fmt.Errorf("delete managed GitHub team %q during cleanup (%s): %w", slug, reason, err)
 		}
 	}
 	return ctx.Err()
 }
 
-func (s *Syncer) deleteOrphan(ctx context.Context, slug string) error {
+func (s *Syncer) deleteDuringCleanup(ctx context.Context, slug string, log *slog.Logger) error {
 	ctx, cancel := context.WithTimeout(ctx, s.TeamTimeout)
 	defer cancel()
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	err := s.Reconciler.Delete(ctx, s.Client, &naisapi.Team{Slug: slug}, s.Log)
+	err := s.Reconciler.Delete(ctx, s.Client, &naisapi.Team{Slug: slug}, log)
 	return errors.Join(err, ctx.Err())
 }
