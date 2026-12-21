@@ -67,62 +67,32 @@ jobs:
         run: exit 1
       - run: echo "All checks and builds passed."
 
-  publish:
+  publish-novari:
+    name: Publish test image to Novari
     runs-on: ubuntu-latest
-    needs: [branch-protection-checkpoint, release-info]
-    if: >-
-      needs.release-info.outputs.version != '' &&
-      (
-        github.event_name == 'workflow_dispatch' ||
-        (github.event_name == 'push' && github.ref == 'refs/heads/main')
-      )
+    needs: branch-protection-checkpoint
+    if: github.repository == 'novariiks/github-teamsync' && github.event_name == 'workflow_dispatch'
+    timeout-minutes: 20
     permissions:
       contents: read
       id-token: write
-    outputs:
-      image: ${{ steps.image.outputs.image }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # ratchet:actions/checkout@v7
       - uses: jdx/mise-action@236a21c3b91f5db6d4e174b348674a0f0caac06d # ratchet:jdx/mise-action@v5
       - name: Resolve Go version from mise
         id: toolchain
         run: echo "go-version=$(mise current go)" >> "$GITHUB_OUTPUT"
-      - name: Build and publish signed image and SBOM to the Nais registry
-        uses: nais/platform-build-push-sign@0f74f19fb291a0563f7d30e23fb83de3c4c7c851 # ratchet:nais/platform-build-push-sign@main
+      - name: Build and push image, SBOM and attestation
         id: image
+        uses: nais/docker-build-push@6394144a53cad0332745f24a8302f5efaf81719a # ratchet:nais/docker-build-push@v1.0.0
         with:
-          name: github-teamsync
-          google_service_account: gh-github-teamsync
-          workload_identity_provider: ${{ secrets.NAIS_IO_WORKLOAD_IDENTITY_PROVIDER }}
-          push: true
-          extra_tags: ${{ needs.release-info.outputs.tag }}
+          team: flais
+          tenant: novari
           build_args: |
             GO_VERSION=${{ steps.toolchain.outputs.go-version }}
-            VERSION=${{ needs.release-info.outputs.version }}
-
-  release-github:
-    runs-on: ubuntu-latest
-    needs: [release-info, publish]
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # ratchet:actions/checkout@v7
-        with:
-          fetch-depth: 0
-      - uses: jdx/mise-action@236a21c3b91f5db6d4e174b348674a0f0caac06d # ratchet:jdx/mise-action@v5
-      - name: Create GitHub release
+            VERSION=${{ github.sha }}
+      - name: Record published image
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          RELEASE_TAG: ${{ needs.release-info.outputs.tag }}
-          IMAGE: ${{ needs.publish.outputs.image }}
-          COMMIT_SHA: ${{ github.sha }}
+          IMAGE: ${{ steps.image.outputs.image }}
         run: |
-          set -euo pipefail
-          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
-            args=(--current)
-          else
-            args=(--tag "$RELEASE_TAG" --unreleased)
-          fi
-          git-cliff --offline --github-repo "$GITHUB_REPOSITORY" "${args[@]}" --strip all > release-notes.md
-          printf '\nContainer image: `%s`\n' "$IMAGE" >> release-notes.md
-          gh release create "$RELEASE_TAG" --target "$COMMIT_SHA" --title "$RELEASE_TAG" --notes-file release-notes.md
+          printf "Container image: \`%s\`\n" "$IMAGE" >> "$GITHUB_STEP_SUMMARY"
